@@ -1,10 +1,11 @@
 {
     "db_path": "data/control_room.db",
-    "model_simulated_time": 1000,
+    "model_simulated_time": 600,
+    "model_simulated_points": 10,
     "data_write_freq": 2,
     "data_read_freq": 3,
     "reservoir_pressure_noise": {
         "enable": true,
-        "intensity": 0.005
+        "intensity": 0.001
     }
 }
