@@ -30,8 +30,6 @@ SENSOR_CHANNEL_MAPS = {
     entry["channel"]: entry["label"] for entry in _SENSOR_MAPPINGS.values()
 }
 
-HISTORY_ROWS = 300
-
 
 def load_config() -> dict:
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -71,7 +69,8 @@ def read_readings(db_path: str, limit: int) -> tuple[pd.DataFrame, dict]:
         parsed = [split_value_unit(cell) for cell in df[channel]]
         df[channel] = [value for value, _ in parsed]
         # The unit is constant per channel; take the latest non-empty one.
-        units[channel] = next((unit for _, unit in reversed(parsed) if unit), "")
+        units[channel] = next(
+            (unit for _, unit in reversed(parsed) if unit), "")
     return df, units
 
 
@@ -87,6 +86,12 @@ if not os.path.isabs(db_path):
 if not os.path.exists(db_path):
     st.error("Database not found. Run scripts/db_prepare.py first.")
     st.stop()
+
+HISTORY_ROWS = st.slider(
+    "Number of historical rows to display",
+    min_value=10,
+    max_value=1000,
+)
 
 
 @st.fragment(run_every=config["data_read_freq"])
