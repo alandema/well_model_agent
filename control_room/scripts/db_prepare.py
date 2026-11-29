@@ -4,9 +4,10 @@ Run manually before starting the services:
 
     python scripts/db_prepare.py
 
-Creates ``data/control_room.db`` with a single ``sensor_readings`` table
-(``timestamp`` + ``channel_0`` .. ``channel_9``). Channel cells are TEXT
-holding ``"<value> <unit>"``, so the unit travels with each reading.
+Creates ``data/control_room.db`` with a ``sensor_readings`` table
+(``timestamp`` + ``channel_0`` .. ``channel_9``) and a ``state_points`` table
+(``timestamp`` + ``x1`` .. ``x6``). Channel cells are TEXT holding
+``"<value> <unit>"``, so the unit travels with each reading.
 """
 
 import json
@@ -44,6 +45,17 @@ def main() -> None:
             CREATE TABLE IF NOT EXISTS sensor_readings (
                 timestamp TEXT PRIMARY KEY,
                 {channels}
+            )
+            """
+        )
+        state_columns = ", ".join(
+            f"x{i} REAL NOT NULL" for i in range(1, 7)
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS state_points (
+                timestamp TEXT PRIMARY KEY,
+                {state_columns}
             )
             """
         )
