@@ -1,10 +1,11 @@
 """Internal service that runs the FOWM model and appends sensor readings to SQLite.
 
 Reads ``app/configs/simulation_config.json`` and appends one row every
-``data_write_freq`` seconds of real time. Each row advances the simulation by
-``model_simulated_time`` seconds, so the stored timestamp is the current UTC
-time plus ``model_simulated_time``. The channels and units written are defined
-in ``app/configs/sensor_mappings.json``; each cell is stored as
+``data_write_freq`` seconds of real time. Each row advances the simulation and
+its timestamp by ``model_simulated_time`` seconds. The simulated clock resumes
+from the latest stored timestamp, or starts at the current UTC time if the
+database is empty. The channels and units written are defined in
+``app/configs/sensor_mappings.json``; each cell is stored as
 ``"<value> <unit>"``.
 """
 
@@ -30,6 +31,8 @@ CONTROL_ROOM_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 with open(SENSOR_MAPPINGS_PATH, "r", encoding="utf-8") as f:
     _SENSOR_MAPPINGS = json.load(f)
+
+_STATE_COLUMNS = tuple(f"x{i}" for i in range(1, 7))
 
 
 def load_config() -> dict:
@@ -80,13 +83,18 @@ class ReservoirPressureNoise:
 
 
 def append_reading(
-    conn: sqlite3.Connection, timestamp: str, values: dict, input_values: dict
+    conn: sqlite3.Connection,
+    timestamp: str,
+    values: dict,
+    input_values: dict,
+    state: np.ndarray,
 ) -> None:
-    """Append a single row to the sensor_readings table.
+    """Append a sensor reading and its corresponding six-state model point.
 
     ``values`` holds the model outputs and ``input_values`` the model inputs.
     Each mapped channel is stored as ``"<value> <unit>"``, using the channel
-    and unit from configs/sensor_mappings.json.
+    and unit from configs/sensor_mappings.json. The state is stored as numeric
+    ``x1`` through ``x6`` values in ``state_points`` under the same timestamp.
     """
     merged = {**values, **input_values}
     columns = []
@@ -97,12 +105,57 @@ def append_reading(
         row.append(None if value is None else f"{value} {entry['unit']}")
 
     placeholders = ", ".join("?" for _ in range(len(columns) + 1))
+    state_placeholders = ", ".join("?" for _ in range(len(_STATE_COLUMNS) + 1))
+    with conn:
+        conn.execute(
+            f"INSERT INTO sensor_readings (timestamp, {', '.join(columns)}) "
+            f"VALUES ({placeholders})",
+            [timestamp] + row,
+        )
+        conn.execute(
+            f"INSERT INTO state_points (timestamp, {', '.join(_STATE_COLUMNS)}) "
+            f"VALUES ({state_placeholders})",
+            [timestamp, *(float(value) for value in state)],
+        )
+
+
+def ensure_state_table(conn: sqlite3.Connection) -> None:
+    """Create the state table for new databases and databases from older versions."""
+    columns = ", ".join(f"{name} REAL NOT NULL" for name in _STATE_COLUMNS)
     conn.execute(
-        f"INSERT INTO sensor_readings (timestamp, {', '.join(columns)}) "
-        f"VALUES ({placeholders})",
-        [timestamp] + row,
+        f"CREATE TABLE IF NOT EXISTS state_points ("
+        f"timestamp TEXT PRIMARY KEY, {columns})"
     )
     conn.commit()
+
+
+def load_last_state(conn: sqlite3.Connection, initial_state) -> np.ndarray:
+    """Resume from the latest stored state, or use configured x0 if none exists."""
+    row = conn.execute(
+        f"SELECT {', '.join(_STATE_COLUMNS)} FROM state_points "
+        "ORDER BY timestamp DESC LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return np.asarray(initial_state, dtype=float)
+
+    state = np.asarray(row, dtype=float)
+    if state.shape != (len(_STATE_COLUMNS),) or not np.all(np.isfinite(state)):
+        raise ValueError("Latest state_points row must contain six finite state values")
+    return state
+
+
+def load_last_timestamp(conn: sqlite3.Connection):
+    """Resume the simulated clock from the newest sensor reading, if present."""
+    row = conn.execute(
+        "SELECT timestamp FROM sensor_readings ORDER BY timestamp DESC LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return None
+
+    timestamp = datetime.datetime.fromisoformat(row[0])
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=datetime.timezone.utc)
+    return timestamp.astimezone(datetime.timezone.utc)
 
 
 def main() -> None:
@@ -120,6 +173,7 @@ def main() -> None:
 
     conn = sqlite3.connect(db_path, timeout=5)
     conn.execute("PRAGMA busy_timeout = 5000")
+    ensure_state_table(conn)
 
     print(
         f"[main_write] Writing to {db_path} every {write_freq}s, "
@@ -131,7 +185,11 @@ def main() -> None:
     # state, model_simulated_time seconds ahead, and feeds it back for
     # continuity.
 
-    state = load_initial_state()
+    state = load_last_state(conn, load_initial_state())
+    simulated_timestamp = load_last_timestamp(conn)
+    if simulated_timestamp is None:
+        simulated_timestamp = datetime.datetime.now(datetime.timezone.utc)
+    print(f"[main_write] Resuming from state {state.tolist()}", flush=True)
     noise_config = config.get("reservoir_pressure_noise", {})
     pressure_noise = (
         ReservoirPressureNoise(noise_config["intensity"])
@@ -143,11 +201,9 @@ def main() -> None:
         if pressure_noise is not None:
             pressure_noise.apply(params)
         state, values, input_values = run_fowm_step(state, sim_time, params)
-        ts = (
-            datetime.datetime.now(datetime.timezone.utc)
-            + datetime.timedelta(seconds=sim_time)
-        ).isoformat()
-        append_reading(conn, ts, values, input_values)
+        simulated_timestamp += datetime.timedelta(seconds=sim_time)
+        ts = simulated_timestamp.isoformat()
+        append_reading(conn, ts, values, input_values, state)
         time.sleep(write_freq)
 
 
