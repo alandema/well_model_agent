@@ -1,10 +1,11 @@
 """Internal service that runs the FOWM model and appends sensor readings to SQLite.
 
-Reads ``app/configs/simulation_config.json`` and appends one row every
-``data_write_freq`` seconds of real time. Each row advances the simulation and
-its timestamp by ``model_simulated_time`` seconds. The simulated clock resumes
-from the latest stored timestamp, or starts at the current UTC time if the
-database is empty. The channels and units written are defined in
+Reads ``app/configs/simulation_config.json`` and runs one write cycle every
+``data_write_freq`` seconds of real time. Each write window simulates
+``model_simulated_time`` seconds and emits ``model_simulated_points`` rows,
+spaced evenly across that window. The simulated clock resumes from the latest
+stored timestamp, or starts at the current UTC time if the database is empty.
+The channels and units written are defined in
 ``app/configs/sensor_mappings.json``; each cell is stored as
 ``"<value> <unit>"``.
 """
@@ -163,8 +164,20 @@ def main() -> None:
     db_path = config["db_path"]
     if not os.path.isabs(db_path):
         db_path = os.path.join(CONTROL_ROOM_DIR, db_path)
-    write_freq = config["data_write_freq"]
-    sim_time = config["model_simulated_time"]
+    write_freq = float(config["data_write_freq"])
+    sim_time = float(config["model_simulated_time"])
+    points_per_window = config["model_simulated_points"]
+    if not math.isfinite(write_freq) or write_freq <= 0:
+        raise ValueError("data_write_freq must be a positive finite number")
+    if not math.isfinite(sim_time) or sim_time <= 0:
+        raise ValueError("model_simulated_time must be a positive finite number")
+    if (
+        isinstance(points_per_window, bool)
+        or not isinstance(points_per_window, int)
+        or points_per_window <= 0
+    ):
+        raise ValueError("model_simulated_points must be a positive integer")
+    point_interval = sim_time / points_per_window
 
     if not os.path.exists(db_path):
         raise SystemExit(
@@ -177,13 +190,13 @@ def main() -> None:
 
     print(
         f"[main_write] Writing to {db_path} every {write_freq}s, "
-        f"simulating {sim_time}s ahead",
+        f"simulating {sim_time}s in {points_per_window} points "
+        f"({point_interval}s per point)",
         flush=True,
     )
 
-    # x0 is only used at service start; each step simulates a single next
-    # state, model_simulated_time seconds ahead, and feeds it back for
-    # continuity.
+    # x0 is only used at service start. Each point advances by one evenly
+    # spaced interval and feeds its state into the next point for continuity.
 
     state = load_last_state(conn, load_initial_state())
     simulated_timestamp = load_last_timestamp(conn)
@@ -197,14 +210,31 @@ def main() -> None:
         else None
     )
     while True:
+        cycle_started = time.monotonic()
         params = load_params()
-        if pressure_noise is not None:
-            pressure_noise.apply(params)
-        state, values, input_values = run_fowm_step(state, sim_time, params)
-        simulated_timestamp += datetime.timedelta(seconds=sim_time)
-        ts = simulated_timestamp.isoformat()
-        append_reading(conn, ts, values, input_values, state)
-        time.sleep(write_freq)
+        nominal_reservoir_pressure = params["input_values"]["reservoir_pressure"]
+        window_start_timestamp = simulated_timestamp
+        for point_index in range(1, points_per_window + 1):
+            if pressure_noise is not None:
+                params["input_values"]["reservoir_pressure"] = (
+                    nominal_reservoir_pressure
+                )
+                pressure_noise.apply(params)
+            state, values, input_values = run_fowm_step(
+                state, point_interval, params
+            )
+            simulated_timestamp = window_start_timestamp + datetime.timedelta(
+                seconds=sim_time * point_index / points_per_window
+            )
+            append_reading(
+                conn,
+                simulated_timestamp.isoformat(),
+                values,
+                input_values,
+                state,
+            )
+        elapsed = time.monotonic() - cycle_started
+        time.sleep(max(0.0, write_freq - elapsed))
 
 
 if __name__ == "__main__":
