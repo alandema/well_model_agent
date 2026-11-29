@@ -199,11 +199,14 @@ The control-room writer adds a correlated disturbance to the FOWM
 `control_room/app/configs/simulation_config.json` are `enable` and `intensity`;
 intensity is the relative standard deviation (coefficient of variation), with
 `0.005` meaning 0.5%. Noise is correlated over a fixed five ODE steps in the
-implementation. Each pressure sample is held constant over one
-`model_simulated_time` ODE step and is also written to the Reservoir Pressure
-chart. The log-space Ornstein–Uhlenbeck update preserves positive pressure and
-the nominal arithmetic mean. The default intensity is illustrative and should
-be calibrated against pressure data for a specific well.
+implementation. Each writer cycle simulates `model_simulated_time` seconds and
+emits `model_simulated_points` readings spaced evenly across that interval. For
+example, 600 seconds and 10 points produces one reading every 60 simulated
+seconds. Each pressure sample is held constant over one point interval and is
+also written to the Reservoir Pressure chart. The log-space Ornstein–Uhlenbeck
+update preserves positive pressure and the nominal arithmetic mean. The default
+intensity is illustrative and should be calibrated against pressure data for a
+specific well.
 
 The `fowm_model` tool accepts the following inputs. Physical values are objects with a numeric `value` and a Pint-compatible `unit`:
 

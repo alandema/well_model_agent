@@ -1,9 +1,12 @@
 """LangGraph tool for reading sensor data from the control-room SQLite DB."""
 
+import json
 import os
 import sqlite3
 from typing import Any, Literal
-from langchain.tools import tool
+from langchain.tools import ToolRuntime, tool
+from langchain_core.messages import ToolMessage
+from langgraph.types import Command
 from pydantic import Field, BaseModel
 from datetime import datetime
 
@@ -86,7 +89,9 @@ def data_reader(
     sensor_names: list[str] | None = None,
     initial_time: datetime | None = None,
     end_time: datetime | None = None,
-) -> list[dict[str, Any]]:
+    *,
+    runtime: ToolRuntime,
+) -> Command:
     """Return evenly spaced timestamped readings, keyed by sensor name."""
     if isinstance(sample_size, bool) or not isinstance(sample_size, int):
         raise ValueError("sample_size must be an integer")
@@ -146,19 +151,31 @@ def data_reader(
         connection.row_factory = sqlite3.Row
         rows = connection.execute(query, parameters).fetchall()
         if len(rows) <= sample_size:
-            return [dict(row) for row in rows]
-
-        # Include both ends of the available range and distribute sample
-        # positions evenly across the ordered readings.
-        last_index = len(rows) - 1
-        intervals = sample_size - 1
-        if intervals == 0:
-            indices = [0]
+            readings = [dict(row) for row in rows]
         else:
-            indices = [
-                (position * last_index + intervals // 2) // intervals
-                for position in range(sample_size)
-            ]
-        return [dict(rows[index]) for index in indices]
+            # Include both ends and distribute positions evenly across rows.
+            last_index = len(rows) - 1
+            intervals = sample_size - 1
+            if intervals == 0:
+                indices = [0]
+            else:
+                indices = [
+                    (position * last_index + intervals // 2) // intervals
+                    for position in range(sample_size)
+                ]
+            readings = [dict(rows[index]) for index in indices]
+
+        return Command(
+            update={
+                "stored_sensor_readings": readings,
+                "messages": [
+                    ToolMessage(
+                        content=f"First 10 sensor readings: \n\n{json.dumps(readings[:10], ensure_ascii=False)}\n\n"
+                        "Remaining readings are omitted for brevity, but they are stored in the state for further use.",
+                        tool_call_id=runtime.tool_call_id,
+                    )
+                ],
+            }
+        )
     finally:
         connection.close()

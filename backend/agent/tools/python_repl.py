@@ -1,8 +1,10 @@
+import json
 import os
 import subprocess
 import sys
 import tempfile
 
+from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
@@ -34,19 +36,29 @@ class PythonCodeInput(BaseModel):
         f"Pre-installed packages: {AVAILABLE_PACKAGES} — restrict imports to "
         "these, they cover math, statistics, optimization and machine-learning "
         "problems. Code must be self-contained: import everything you need and "
-        "use print() to output results. State does NOT persist between calls. "
+        "use print() to output results. Python variables do not persist between "
+        "calls; the latest data_reader result is available as "
+        "stored_sensor_readings. "
         "For plots, save figures to a file path and report that path. "
         "Timeouts after 60 seconds. Do not attempt to build complex "
         "machine-learning pipelines or train large models, as this tool is not "
         "designed for that."
     ),
 )
-def python_repl(code: str) -> str:
-    """Run self-contained Python code in a subprocess and return stdout/errors."""
+def python_repl(code: str, runtime: ToolRuntime) -> str:
+    """Run Python code with stored sensor readings in an isolated subprocess."""
+    readings = runtime.state.get("stored_sensor_readings") or []
+    readings_json = json.dumps(readings, ensure_ascii=False)
+    script = (
+        "import json\n"
+        f"stored_sensor_readings = json.loads({readings_json!r})\n\n"
+        f"{code}"
+    )
+
     with tempfile.NamedTemporaryFile(
         "w", suffix=".py", delete=False, encoding="utf-8"
     ) as f:
-        f.write(code)
+        f.write(script)
         script_path = f.name
 
     try:
