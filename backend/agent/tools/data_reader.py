@@ -22,13 +22,13 @@ DB_PATH = os.getenv(
 )
 
 sensor_name_channel_mapping = {
-    "PDG_pressure": "channel_0",
-    "top_riser_pressure": "channel_1",
-    "flowline_pressure": "channel_2",
-    "oil_flow_rate": "channel_3",
-    "choke_opening": "channel_4",
-    "gas_injection_rate": "channel_5",
-    "reservoir_pressure": "channel_6",
+    "PDG_pressure": ("channel_0", "Pa"),
+    "top_riser_pressure": ("channel_1", "Pa"),
+    "flowline_pressure": ("channel_2", "Pa"),
+    "oil_flow_rate": ("channel_3", "kg/s"),
+    "choke_opening": ("channel_4", "percent"),
+    "gas_injection_rate": ("channel_5", "m^3/day"),
+    "reservoir_pressure": ("channel_6", "Pa"),
 }
 
 SensorName = Literal[*sensor_name_channel_mapping.keys()]
@@ -81,7 +81,10 @@ def _quote_identifier(identifier: str) -> str:
         "Read sensor values from the control-room SQLite database. The inclusive "
         "initial_time and end_time bounds define the range; omitted bounds use "
         "the earliest or latest available reading. Return up to sample_size "
-        "readings evenly spaced across that range, ordered by timestamp."
+        "readings evenly spaced across that range, ordered by timestamp. Sensor "
+        "columns are named '<sensor_name> <unit>' and can be loaded directly "
+        "into a pandas DataFrame. Readings are returned as a column-oriented "
+        "object whose values are lists."
     ),
 )
 def data_reader(
@@ -92,7 +95,7 @@ def data_reader(
     *,
     runtime: ToolRuntime,
 ) -> Command:
-    """Return evenly spaced timestamped readings, keyed by sensor name."""
+    """Return column-oriented readings for direct DataFrame construction."""
     if isinstance(sample_size, bool) or not isinstance(sample_size, int):
         raise ValueError("sample_size must be an integer")
     if sample_size <= 0:
@@ -116,9 +119,13 @@ def data_reader(
     if not selected_sensors:
         selected_sensors = list(sensor_name_channel_mapping)
 
+    sensor_output_columns = {
+        name: f"{name} [{sensor_name_channel_mapping[name][1]}]"
+        for name in selected_sensors
+    }
     selected_columns = [
-        f"{_quote_identifier(sensor_name_channel_mapping[name])} "
-        f"AS {_quote_identifier(name)}"
+        f"{_quote_identifier(sensor_name_channel_mapping[name][0])} "
+        f"AS {_quote_identifier(sensor_output_columns[name])}"
         for name in selected_sensors
     ]
     conditions = []
@@ -151,7 +158,7 @@ def data_reader(
         connection.row_factory = sqlite3.Row
         rows = connection.execute(query, parameters).fetchall()
         if len(rows) <= sample_size:
-            readings = [dict(row) for row in rows]
+            sampled_rows = rows
         else:
             # Include both ends and distribute positions evenly across rows.
             last_index = len(rows) - 1
@@ -163,14 +170,24 @@ def data_reader(
                     (position * last_index + intervals // 2) // intervals
                     for position in range(sample_size)
                 ]
-            readings = [dict(rows[index]) for index in indices]
+            sampled_rows = [rows[index] for index in indices]
+
+        column_names = ["timestamp", *sensor_output_columns.values()]
+        readings = {
+            column_name: [row[column_name] for row in sampled_rows]
+            for column_name in column_names
+        }
+        preview = {
+            column_name: values[:10]
+            for column_name, values in readings.items()
+        }
 
         return Command(
             update={
                 "stored_sensor_readings": readings,
                 "messages": [
                     ToolMessage(
-                        content=f"First 10 sensor readings: \n\n{json.dumps(readings[:10], ensure_ascii=False)}\n\n"
+                        content=f"First 10 sensor readings: \n\n{json.dumps(preview, ensure_ascii=False)}\n\n"
                         "Remaining readings are omitted for brevity, but they are stored in the state for further use.",
                         tool_call_id=runtime.tool_call_id,
                     )

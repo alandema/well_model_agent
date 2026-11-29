@@ -47,7 +47,7 @@ class PythonCodeInput(BaseModel):
 )
 def python_repl(code: str, runtime: ToolRuntime) -> str:
     """Run Python code with stored sensor readings in an isolated subprocess."""
-    readings = runtime.state.get("stored_sensor_readings") or []
+    readings = runtime.state.get("stored_sensor_readings") or {}
     readings_json = json.dumps(readings, ensure_ascii=False)
     script = (
         "import json\n"

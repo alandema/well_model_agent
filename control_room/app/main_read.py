@@ -1,8 +1,8 @@
 """Minimal control-room Streamlit app.
 
 Reads mapped sensor channels from SQLite and displays one line chart per
-sensor, refreshing every ``data_read_freq`` seconds. Each stored cell is
-``"<value> <unit>"``; the reader splits it back into a number and a unit.
+sensor, refreshing every ``data_read_freq`` seconds. Sensor values are stored
+as numbers and read for plotting.
 """
 
 import json

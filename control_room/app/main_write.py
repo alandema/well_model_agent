@@ -5,9 +5,8 @@ Reads ``app/configs/simulation_config.json`` and runs one write cycle every
 ``model_simulated_time`` seconds and emits ``model_simulated_points`` rows,
 spaced evenly across that window. The simulated clock resumes from the latest
 stored timestamp, or starts at the current UTC time if the database is empty.
-The channels and units written are defined in
-``app/configs/sensor_mappings.json``; each cell is stored as
-``"<value> <unit>"``.
+The channels written are defined in ``app/configs/sensor_mappings.json``;
+each cell stores only the numeric value.
 """
 
 import datetime
@@ -93,9 +92,9 @@ def append_reading(
     """Append a sensor reading and its corresponding six-state model point.
 
     ``values`` holds the model outputs and ``input_values`` the model inputs.
-    Each mapped channel is stored as ``"<value> <unit>"``, using the channel
-    and unit from configs/sensor_mappings.json. The state is stored as numeric
-    ``x1`` through ``x6`` values in ``state_points`` under the same timestamp.
+    Each mapped channel stores only its numeric value. The state is stored as
+    numeric ``x1`` through ``x6`` values in ``state_points`` under the same
+    timestamp.
     """
     merged = {**values, **input_values}
     columns = []
@@ -103,7 +102,7 @@ def append_reading(
     for name, entry in _SENSOR_MAPPINGS.items():
         columns.append(entry["channel"])
         value = merged.get(name)
-        row.append(None if value is None else f"{value} {entry['unit']}")
+        row.append(None if value is None else float(value))
 
     placeholders = ", ".join("?" for _ in range(len(columns) + 1))
     state_placeholders = ", ".join("?" for _ in range(len(_STATE_COLUMNS) + 1))

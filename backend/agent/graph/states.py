@@ -8,4 +8,4 @@ class AgentState(MessagesState):
     """State for the evaluator-optimizer production workflow."""
 
     run_id: Annotated[int, add] = 0
-    stored_sensor_readings: list[dict[str, Any]]
+    stored_sensor_readings: dict[str, list[Any]]
