@@ -50,10 +50,8 @@ def setpoint(**kwargs: SetpointInput) -> str:
         model_inputs = config["fowm_model"]["input_params"]
         if input.choke_opening is not None:
             model_inputs["choke_opening"]["value"] = input.choke_opening
-            config["choke_opening"] = input.choke_opening
         if input.gas_injection_rate is not None:
             model_inputs["gas_injection_rate"]["value"] = input.gas_injection_rate
-            config["gas_injection_rate"] = input.gas_injection_rate
 
         with open(JSON_PATH, "w") as f:
             json.dump(config, f, indent=4)
