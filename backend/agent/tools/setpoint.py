@@ -26,12 +26,13 @@ class SetpointInput(BaseModel):
         "Sets the choke opening and gas injection rate for the well. Use this tool to adjust the well's operating conditions."
     ),
 )
-def setpoint(input: SetpointInput) -> str:
+def setpoint(**kwargs: SetpointInput) -> str:
     """Sets the choke opening and gas injection rate for the well."""
     try:
         with open(JSON_PATH, "r") as f:
             config = json.load(f)
 
+        input = SetpointInput.model_validate(kwargs)
         if input.choke_opening is not None:
             config["choke_opening"] = input.choke_opening
         if input.gas_injection_rate is not None:
