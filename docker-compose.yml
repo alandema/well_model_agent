@@ -8,10 +8,12 @@ services:
       python -m debugpy --listen 0.0.0.0:5678 --wait-for-client -m uvicorn api.main:app --host 0.0.0.0 --port 8000
     volumes:
       - ./backend:/app
+      - ./control_room/app/configs:/control_room/app/configs
       - ./control_room/data:/control_room/data:ro
     environment:
       - PYTHONPATH=/app
       - CONTROL_ROOM_DB_PATH=/control_room/data/control_room.db
+      - MODEL_CONFIG_PATH=/control_room/app/configs/model_config.json
     env_file:
       - ./backend/.env
 

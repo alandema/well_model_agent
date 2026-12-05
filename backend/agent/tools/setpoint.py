@@ -1,9 +1,21 @@
+import json
+import os
+from pathlib import Path
+from typing import Optional
+
 from langchain.tools import tool
 from pydantic import BaseModel, Field
-from typing import Optional
-import json
 
-JSON_PATH = "C:\\Users\\aland\\Desktop\\well_model_agent\\control_room\\app\\configs\\model_config.json"
+JSON_PATH = Path(
+    os.environ.get(
+        "MODEL_CONFIG_PATH",
+        Path(__file__).resolve().parents[3]
+        / "control_room"
+        / "app"
+        / "configs"
+        / "model_config.json",
+    )
+)
 
 
 class SetpointInput(BaseModel):
@@ -33,14 +45,17 @@ def setpoint(**kwargs: SetpointInput) -> str:
             config = json.load(f)
 
         input = SetpointInput.model_validate(kwargs)
+        model_inputs = config["fowm_model"]["input_params"]
         if input.choke_opening is not None:
+            model_inputs["choke_opening"]["value"] = input.choke_opening
             config["choke_opening"] = input.choke_opening
         if input.gas_injection_rate is not None:
+            model_inputs["gas_injection_rate"]["value"] = input.gas_injection_rate
             config["gas_injection_rate"] = input.gas_injection_rate
 
         with open(JSON_PATH, "w") as f:
             json.dump(config, f, indent=4)
 
-        return "Setpoint updated successfully."
+        return "Setpoint updated successfully; the control-room model will use it on the next simulation cycle."
     except Exception as e:
         return f"Error updating setpoint: {str(e)}"
