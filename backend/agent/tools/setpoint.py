@@ -28,7 +28,9 @@ class SetpointInput(BaseModel):
     gas_injection_rate: Optional[float] = Field(
         None,
         description="Gas injection rate value. In m³/day. If not provided, the gas injection rate will not be changed.",
-        examples=[165000.0, 1.65e5]
+        examples=[165000.0, 1.65e5],
+        maximum=3e5,
+        minimum=0.0,
     )
 
 
