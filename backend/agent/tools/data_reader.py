@@ -34,7 +34,7 @@ sensor_name_channel_mapping = {
 SensorName = Literal[*sensor_name_channel_mapping.keys()]
 
 
-class ReadSQLiteInput(BaseModel):
+class DataReaderInput(BaseModel):
     """Choose a date range and the number of evenly spaced readings to return."""
 
     sensor_names: list[SensorName] | None = Field(
@@ -76,7 +76,7 @@ def _quote_identifier(identifier: str) -> str:
 
 
 @tool(
-    args_schema=ReadSQLiteInput,
+    args_schema=DataReaderInput,
     description=(
         "Read sensor values from the control-room SQLite database. The inclusive "
         "initial_time and end_time bounds define the range; omitted bounds use "
@@ -88,14 +88,15 @@ def _quote_identifier(identifier: str) -> str:
     ),
 )
 def data_reader(
-    sample_size: int = 1000,
-    sensor_names: list[str] | None = None,
-    initial_time: datetime | None = None,
-    end_time: datetime | None = None,
-    *,
     runtime: ToolRuntime,
+    **kwargs: DataReaderInput,
 ) -> Command:
     """Return column-oriented readings for direct DataFrame construction."""
+    input = DataReaderInput.model_validate(kwargs)
+    sensor_names = input.sensor_names
+    sample_size = input.sample_size
+    initial_time = input.initial_time
+    end_time = input.end_time
     if isinstance(sample_size, bool) or not isinstance(sample_size, int):
         raise ValueError("sample_size must be an integer")
     if sample_size <= 0:
