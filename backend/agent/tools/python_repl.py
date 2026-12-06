@@ -45,8 +45,10 @@ class PythonCodeInput(BaseModel):
         "designed for that."
     ),
 )
-def python_repl(code: str, runtime: ToolRuntime) -> str:
+def python_repl(runtime: ToolRuntime, **kwargs: PythonCodeInput) -> str:
     """Run Python code with stored sensor readings in an isolated subprocess."""
+    input = PythonCodeInput.model_validate(kwargs)
+    code = input.code
     readings = runtime.state.get("stored_sensor_readings") or {}
     readings_json = json.dumps(readings, ensure_ascii=False)
     script = (
