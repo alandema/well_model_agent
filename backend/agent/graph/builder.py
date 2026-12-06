@@ -3,6 +3,7 @@ from langgraph.graph import END, START, StateGraph
 
 from agent.graph.edges import route_model_output
 from agent.graph.nodes.model_node import ModelNode
+from agent.graph.nodes.turn_cleaner import TurnCleanerNode
 from agent.graph.states import AgentState
 
 
@@ -13,11 +14,14 @@ def create_graph(llm_model_config: dict):
 
     builder = StateGraph(AgentState)
     model_node = ModelNode(model_config)
+    turn_cleaner_node = TurnCleanerNode(model_config)
 
     builder.add_node("model", model_node)
+    builder.add_node("turn_cleaner", turn_cleaner_node)
     builder.add_node("tools", model_node.tool_node())
 
-    builder.add_edge(START, "model")
+    builder.add_edge(START, "turn_cleaner")
+    builder.add_edge("turn_cleaner", "model")
     builder.add_conditional_edges(
         "model",
         route_model_output,
