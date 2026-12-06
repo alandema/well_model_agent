@@ -14,7 +14,7 @@ def create_graph(llm_model_config: dict):
 
     builder = StateGraph(AgentState)
     model_node = ModelNode(model_config)
-    turn_cleaner_node = TurnCleanerNode(model_config)
+    turn_cleaner_node = TurnCleanerNode()
 
     builder.add_node("model", model_node)
     builder.add_node("turn_cleaner", turn_cleaner_node)
